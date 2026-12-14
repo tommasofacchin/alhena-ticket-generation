@@ -13,7 +13,6 @@
       maxHeight: 130,      // maximum height of the text block
       size: 14,            // font size used in the references
       maxSize: 18,         // short texts grow up to this size
-      nameOnOwnLine: false,
     },
     small: {
       label: "Small",
@@ -25,7 +24,6 @@
       maxHeight: 80,
       size: 10,
       maxSize: 13,
-      nameOnOwnLine: true,
     },
   };
   const LINE_HEIGHT = 1.2;     // 16.8/14 and 12/10 in the references
@@ -51,29 +49,26 @@
     return lines;
   }
 
+  // Splits the text into paragraphs (one per line). The text is kept as
+  // typed: the user writes the stone name in capitals.
+  function paragraphsOf(text) {
+    return text.split(/\n+/).map(words).filter((p) => p.length);
+  }
+
   // Works out lines and font size: starts from the maximum size and shrinks
   // until the text fits the tag (short text = big font).
-  function layout(name, description, format, nameOnOwnLine, widthOf, fixedSize) {
+  function layout(text, format, widthOf) {
     const f = FORMATS[format];
-    const nameWords = words(name.toLocaleUpperCase());
-    const descParagraphs = description.split(/\n+/).map(words).filter((p) => p.length);
+    const paragraphs = paragraphsOf(text);
 
-    let paragraphs;
-    if (nameOnOwnLine || !nameWords.length) {
-      paragraphs = [nameWords, ...descParagraphs].filter((p) => p.length);
-    } else {
-      const [first = [], ...rest] = descParagraphs;
-      paragraphs = [[...nameWords, ...first], ...rest];
-    }
-
-    let size = fixedSize || f.maxSize;
+    let size = f.maxSize;
     for (;;) {
       const measure = (t) => widthOf(t, size);
       const lines = wrap(paragraphs, f.maxWidth, measure);
       const height = lines.length * size * LINE_HEIGHT;
       const widest = Math.max(0, ...lines.map(measure));
       const fits = height <= f.maxHeight && widest <= f.maxWidth;
-      if (fits || fixedSize || size <= MIN_SIZE) {
+      if (fits || size <= MIN_SIZE) {
         return { lines, size, tooLong: !fits };
       }
       size = Math.round((size - 0.25) * 100) / 100;
@@ -81,7 +76,7 @@
   }
 
   // Creates the final PDF: blank template + the text repeated on every tag.
-  async function createPdf({ PDFLib, fontkit, templateBytes, fontBytes, format, name, description, nameOnOwnLine, fixedSize }) {
+  async function createPdf({ PDFLib, fontkit, templateBytes, fontBytes, format, text, title }) {
     const f = FORMATS[format];
     const doc = await PDFLib.PDFDocument.load(templateBytes);
     doc.registerFontkit(fontkit);
@@ -89,8 +84,7 @@
     const page = doc.getPage(0);
     const pageHeight = page.getHeight();
 
-    const result = layout(name, description, format, nameOnOwnLine,
-      (t, s) => font.widthOfTextAtSize(t, s), fixedSize);
+    const result = layout(text, format, (t, s) => font.widthOfTextAtSize(t, s));
     const lh = result.size * LINE_HEIGHT;
     const n = result.lines.length;
 
@@ -111,12 +105,12 @@
         });
       }
     }
-    doc.setTitle(`Tags ${name}`.trim());
+    doc.setTitle(`Tags ${title || ""}`.trim());
     const bytes = await doc.save();
     return { bytes, layout: result };
   }
 
-  const api = { FORMATS, MIN_SIZE, layout, createPdf };
+  const api = { FORMATS, MIN_SIZE, paragraphsOf, layout, createPdf };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Tags = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -20,12 +20,7 @@
   .formats button.active { border-color: var(--green); background: #eef3ef; color: var(--green); font-weight: bold; }
   input[type=text], textarea { width: 100%; font: inherit; font-size: 18px; padding: 10px 12px; border: 2px solid var(--border); border-radius: 10px; }
   input[type=text]:focus, textarea:focus { outline: none; border-color: var(--green); }
-  textarea { height: 170px; resize: vertical; line-height: 1.4; }
-  .option { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 16px; cursor: pointer; }
-  .option input { width: 20px; height: 20px; }
-  .size { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
-  .size input[type=range] { flex: 1; }
-  .size output { min-width: 52px; text-align: right; font-size: 15px; }
+  textarea { height: 200px; resize: vertical; line-height: 1.4; }
   .warning { margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: #fbeee0; color: #7a4a12; font-size: 15px; display: none; }
   .warning.visible { display: block; }
   .actions { display: grid; gap: 10px; margin-top: 26px; }
@@ -49,19 +44,8 @@
       <button type="button" data-format="small">Small<small>24 per sheet</small></button>
     </div>
 
-    <label class="heading" for="name">2. Stone name</label>
-    <input type="text" id="name" placeholder="e.g. Aquamarine" autocomplete="off">
-    <label class="option"><input type="checkbox" id="nameOnOwnLine"> Name on its own line</label>
-
-    <label class="heading" for="description">3. Description</label>
-    <textarea id="description" placeholder="e.g. works on the mental plane, speeds up reasoning..."></textarea>
-
-    <label class="heading">4. Text size</label>
-    <label class="option"><input type="checkbox" id="auto" checked> Automatic (based on text length)</label>
-    <div class="size">
-      <input type="range" id="fontSize" min="5" max="22" step="0.5" disabled>
-      <output id="fontSizeValue"></output>
-    </div>
+    <label class="heading" for="text">2. Text</label>
+    <textarea id="text"></textarea>
 
     <div class="warning" id="warning"></div>
 
@@ -98,8 +82,7 @@
   const STORAGE_KEY = "tags-last-text";
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-    if (saved.name) $("name").value = saved.name;
-    if (saved.description) $("description").value = saved.description;
+    if (saved.text) $("text").value = saved.text;
     if (Tags.FORMATS[saved.format]) format = saved.format;
   } catch (e) {}
 
@@ -107,37 +90,26 @@
     format = next;
     document.querySelectorAll("[data-format]").forEach((b) =>
       b.classList.toggle("active", b.dataset.format === next));
-    $("nameOnOwnLine").checked = Tags.FORMATS[next].nameOnOwnLine;
-    $("auto").checked = true;
     update();
   }
 
   async function generate() {
     const mine = ++generation;
-    const auto = $("auto").checked;
     const result = await Tags.createPdf({
       PDFLib, fontkit,
       templateBytes: bytes[format],
       fontBytes: bytes.font,
       format,
-      name: $("name").value,
-      description: $("description").value,
-      nameOnOwnLine: $("nameOnOwnLine").checked,
-      fixedSize: auto ? null : parseFloat($("fontSize").value),
+      text: $("text").value,
+      title: stoneName(),
     });
     if (mine !== generation) return;
     lastPdf = result.bytes;
     const layout = result.layout;
 
-    $("fontSize").disabled = auto;
-    if (auto) $("fontSize").value = layout.size;
-    $("fontSizeValue").textContent = layout.size + " pt";
-
     const warning = $("warning");
     warning.textContent = layout.tooLong
-      ? (auto
-          ? "The text is too long for this format: shorten it a little, otherwise it spills out of the tag."
-          : "At this size the text spills out of the tag: make it smaller or switch back to Automatic.")
+      ? "The text is too long for this format: shorten it a little, otherwise it spills out of the tag."
       : "";
     warning.classList.toggle("visible", layout.tooLong);
 
@@ -149,7 +121,7 @@
   function update() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        name: $("name").value, description: $("description").value, format,
+        text: $("text").value, format,
       }));
     } catch (e) {}
     clearTimeout(timer);
@@ -159,8 +131,15 @@
     }), 400);
   }
 
+  function stoneName() {
+    // The stone name is the words written in capitals (used for the file name).
+    const all = Tags.paragraphsOf($("text").value).flat();
+    const isCaps = (w) => /\p{L}{2}/u.test(w) && w === w.toLocaleUpperCase();
+    return all.filter(isCaps).join(" ");
+  }
+
   function fileName() {
-    const base = ($("name").value.trim() || "tags").toLowerCase().replace(/[^a-z0-9]+/gi, "-");
+    const base = (stoneName() || "tags").toLowerCase().replace(/[^a-z0-9]+/gi, "-");
     return `${base}-${format}.pdf`;
   }
 
@@ -188,9 +167,7 @@
 
   document.querySelectorAll("[data-format]").forEach((b) =>
     b.addEventListener("click", () => selectFormat(b.dataset.format)));
-  ["name", "description"].forEach((id) => $(id).addEventListener("input", update));
-  ["nameOnOwnLine", "auto"].forEach((id) => $(id).addEventListener("change", update));
-  $("fontSize").addEventListener("input", () => { $("fontSizeValue").textContent = $("fontSize").value + " pt"; update(); });
+  $("text").addEventListener("input", update);
 
   selectFormat(format);
 </script>
