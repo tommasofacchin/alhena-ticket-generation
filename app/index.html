@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Alhena Genesa Tags</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  @font-face { font-family: "Zapf"; src: url("ZapfChancery-Roman.otf"); }
+  :root { --green: #2f4a3f; --border: #d6d2c8; --background: #f6f3ec; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Georgia, "Times New Roman", serif; background: var(--background); color: #231f20; }
+  .page { display: grid; grid-template-columns: 380px 1fr; height: 100vh; }
+  aside { padding: 28px; overflow-y: auto; background: #fff; border-right: 1px solid var(--border); }
+  h1 { font-family: "Zapf", Georgia, serif; font-weight: normal; font-size: 30px; margin: 0 0 4px; color: var(--green); }
+  .subtitle { margin: 0 0 24px; color: #6b665c; font-size: 15px; }
+  label.heading { display: block; font-size: 17px; font-weight: bold; margin: 22px 0 8px; }
+  .formats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .formats button { padding: 14px 8px; font: inherit; font-size: 18px; border: 2px solid var(--border); border-radius: 10px; background: #fff; cursor: pointer; }
+  .formats button small { display: block; font-size: 13px; color: #6b665c; margin-top: 4px; }
+  .formats button.active { border-color: var(--green); background: #eef3ef; color: var(--green); font-weight: bold; }
+  input[type=text], textarea { width: 100%; font: inherit; font-size: 18px; padding: 10px 12px; border: 2px solid var(--border); border-radius: 10px; }
+  input[type=text]:focus, textarea:focus { outline: none; border-color: var(--green); }
+  textarea { height: 170px; resize: vertical; line-height: 1.4; }
+  .option { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 16px; cursor: pointer; }
+  .option input { width: 20px; height: 20px; }
+  .size { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+  .size input[type=range] { flex: 1; }
+  .size output { min-width: 52px; text-align: right; font-size: 15px; }
+  .warning { margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: #fbeee0; color: #7a4a12; font-size: 15px; display: none; }
+  .warning.visible { display: block; }
+  .actions { display: grid; gap: 10px; margin-top: 26px; }
+  .actions button { padding: 16px; font: inherit; font-size: 19px; border-radius: 10px; cursor: pointer; border: 2px solid var(--green); }
+  .primary { background: var(--green); color: #fff; }
+  .secondary { background: #fff; color: var(--green); }
+  main { display: flex; flex-direction: column; padding: 20px; gap: 10px; min-width: 0; }
+  main .caption { font-size: 15px; color: #6b665c; }
+  iframe { flex: 1; width: 100%; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+</style>
+</head>
+<body>
+<div class="page">
+  <aside>
+    <h1>Tags</h1>
+    <p class="subtitle">Write the text, check the preview and print.</p>
+
+    <label class="heading">1. Format</label>
+    <div class="formats">
+      <button type="button" data-format="large" class="active">Large<small>6 per sheet</small></button>
+      <button type="button" data-format="small">Small<small>24 per sheet</small></button>
+    </div>
+
+    <label class="heading" for="name">2. Stone name</label>
+    <input type="text" id="name" placeholder="e.g. Aquamarine" autocomplete="off">
+    <label class="option"><input type="checkbox" id="nameOnOwnLine"> Name on its own line</label>
+
+    <label class="heading" for="description">3. Description</label>
+    <textarea id="description" placeholder="e.g. works on the mental plane, speeds up reasoning..."></textarea>
+
+    <label class="heading">4. Text size</label>
+    <label class="option"><input type="checkbox" id="auto" checked> Automatic (based on text length)</label>
+    <div class="size">
+      <input type="range" id="fontSize" min="5" max="22" step="0.5" disabled>
+      <output id="fontSizeValue"></output>
+    </div>
+
+    <div class="warning" id="warning"></div>
+
+    <div class="actions">
+      <button type="button" class="primary" id="print">Print</button>
+      <button type="button" class="secondary" id="download">Download PDF</button>
+    </div>
+  </aside>
+  <main>
+    <div class="caption">Sheet preview (landscape A4)</div>
+    <iframe id="preview" title="Preview"></iframe>
+  </main>
+</div>
+
+<script src="vendor/pdf-lib.min.js"></script>
+<script src="vendor/fontkit.umd.min.js"></script>
+<script src="assets.js"></script>
+<script src="layout.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const fromBase64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const bytes = {
+    large: fromBase64(ASSETS.large),
+    small: fromBase64(ASSETS.small),
+    font: fromBase64(ASSETS.font),
+  };
+
+  let format = "large";
+  let pdfUrl = null;
+  let lastPdf = null;
+  let timer = null;
+  let generation = 0;
+
+  const STORAGE_KEY = "tags-last-text";
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    if (saved.name) $("name").value = saved.name;
+    if (saved.description) $("description").value = saved.description;
+    if (Tags.FORMATS[saved.format]) format = saved.format;
+  } catch (e) {}
+
+  function selectFormat(next) {
+    format = next;
+    document.querySelectorAll("[data-format]").forEach((b) =>
+      b.classList.toggle("active", b.dataset.format === next));
+    $("nameOnOwnLine").checked = Tags.FORMATS[next].nameOnOwnLine;
+    $("auto").checked = true;
+    update();
+  }
+
+  async function generate() {
+    const mine = ++generation;
+    const auto = $("auto").checked;
+    const result = await Tags.createPdf({
+      PDFLib, fontkit,
+      templateBytes: bytes[format],
+      fontBytes: bytes.font,
+      format,
+      name: $("name").value,
+      description: $("description").value,
+      nameOnOwnLine: $("nameOnOwnLine").checked,
+      fixedSize: auto ? null : parseFloat($("fontSize").value),
+    });
+    if (mine !== generation) return;
+    lastPdf = result.bytes;
+    const layout = result.layout;
+
+    $("fontSize").disabled = auto;
+    if (auto) $("fontSize").value = layout.size;
+    $("fontSizeValue").textContent = layout.size + " pt";
+
+    const warning = $("warning");
+    warning.textContent = layout.tooLong
+      ? (auto
+          ? "The text is too long for this format: shorten it a little, otherwise it spills out of the tag."
+          : "At this size the text spills out of the tag: make it smaller or switch back to Automatic.")
+      : "";
+    warning.classList.toggle("visible", layout.tooLong);
+
+    if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+    pdfUrl = URL.createObjectURL(new Blob([lastPdf], { type: "application/pdf" }));
+    $("preview").src = pdfUrl + "#view=Fit&toolbar=0&navpanes=0";
+  }
+
+  function update() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        name: $("name").value, description: $("description").value, format,
+      }));
+    } catch (e) {}
+    clearTimeout(timer);
+    timer = setTimeout(() => generate().catch((e) => {
+      $("warning").textContent = "Error: " + e.message;
+      $("warning").classList.add("visible");
+    }), 400);
+  }
+
+  function fileName() {
+    const base = ($("name").value.trim() || "tags").toLowerCase().replace(/[^a-z0-9]+/gi, "-");
+    return `${base}-${format}.pdf`;
+  }
+
+  async function freshPdf() {
+    clearTimeout(timer);
+    await generate();
+    return lastPdf;
+  }
+
+  $("download").addEventListener("click", async () => {
+    const pdf = await freshPdf();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
+    a.download = fileName();
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
+
+  $("print").addEventListener("click", async () => {
+    await freshPdf();
+    const frame = $("preview");
+    const go = () => { try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (e) { window.open(pdfUrl); } };
+    frame.addEventListener("load", () => setTimeout(go, 300), { once: true });
+  });
+
+  document.querySelectorAll("[data-format]").forEach((b) =>
+    b.addEventListener("click", () => selectFormat(b.dataset.format)));
+  ["name", "description"].forEach((id) => $(id).addEventListener("input", update));
+  ["nameOnOwnLine", "auto"].forEach((id) => $(id).addEventListener("change", update));
+  $("fontSize").addEventListener("input", () => { $("fontSizeValue").textContent = $("fontSize").value + " pt"; update(); });
+
+  selectFormat(format);
+</script>
+</body>
+</html>

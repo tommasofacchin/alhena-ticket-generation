@@ -1,0 +1,4 @@
+# Commercial font (ITC Zapf Chancery): do not publish it on GitHub.
+# assets.js embeds the font too: regenerate it with `python tools/build-assets.py`.
+app/ZapfChancery-Roman.otf
+app/assets.js
